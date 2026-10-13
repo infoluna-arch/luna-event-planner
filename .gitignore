@@ -1,0 +1,8 @@
+node_modules/
+dist/
+artifacts/
+.env
+public/uploads/*
+!public/uploads/.gitkeep
+data/enquiries.json
+npm-debug.log*

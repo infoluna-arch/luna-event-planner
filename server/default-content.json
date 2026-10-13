@@ -1,0 +1,121 @@
+{
+  "branding": {
+    "logoWhite": "/assets/luna-logo-white-transparent.png",
+    "logoDark": "/assets/luna-logo-dark.png",
+    "primary": "#93E143",
+    "deepGreen": "#24351B",
+    "ink": "#111111",
+    "white": "#FFFFFF",
+    "soft": "#F8F7F2",
+    "headingFont": "Prata",
+    "bodyFont": "Manrope",
+    "scriptFont": "Allura"
+  },
+  "navigation": {
+    "items": [
+      { "id": "nav-home", "label": "Home", "destination": "#home", "visible": true },
+      { "id": "nav-about", "label": "About", "destination": "#about", "visible": true },
+      { "id": "nav-services", "label": "Services", "destination": "#services", "visible": true },
+      { "id": "nav-gallery", "label": "Gallery", "destination": "#gallery", "visible": true },
+      { "id": "nav-testimonials", "label": "Testimonials", "destination": "#testimonials", "visible": true },
+      { "id": "nav-blog", "label": "Blog", "destination": "/blog", "visible": true },
+      { "id": "nav-contact", "label": "Contact", "destination": "#contact", "visible": true }
+    ],
+    "ctaLabel": "Plan Your Event",
+    "ctaDestination": "enquiry"
+  },
+  "sections": [
+    { "id": "services", "label": "Services", "visible": true },
+    { "id": "about", "label": "About", "visible": true },
+    { "id": "gallery", "label": "Gallery", "visible": true },
+    { "id": "catering", "label": "Catering", "visible": false },
+    { "id": "testimonials", "label": "Testimonials", "visible": true },
+    { "id": "contact", "label": "Consultation", "visible": true }
+  ],
+  "hero": {
+    "label": "Decors & Caters",
+    "heading": "We Create",
+    "scriptHeading": "You Celebrate",
+    "description": "At Luna Event Planners, we create meaningful experiences that turn your special moments into unforgettable memories.",
+    "primaryLabel": "Plan Your Event",
+    "primaryDestination": "enquiry",
+    "secondaryLabel": "Watch Our Story",
+    "secondaryDestination": "#about",
+    "image": "/assets/hero-event.jpg",
+    "focalPosition": "center 58%",
+    "overlayStrength": 0.7,
+    "showStats": true
+  },
+  "statistics": [
+    { "id": "stat-events", "value": 200, "prefix": "", "suffix": "+", "label": "Events Planned", "description": "", "visible": true },
+    { "id": "stat-satisfaction", "value": 100, "prefix": "", "suffix": "%", "label": "Client Satisfaction", "description": "", "visible": true },
+    { "id": "stat-experience", "value": 5, "prefix": "", "suffix": "+", "label": "Years of Experience", "description": "", "visible": true }
+  ],
+  "servicesSection": {
+    "label": "What we do",
+    "heading": "Complete Event Planning Services",
+    "description": "From intimate gatherings to grand celebrations, we handle every detail with creativity, precision and care.",
+    "linkLabel": "View All Services",
+    "linkDestination": "#gallery"
+  },
+  "services": [
+    { "id": "service-weddings", "title": "Weddings", "description": "Beautifully planned for your big day.", "icon": "Heart", "destination": "#contact", "visible": true },
+    { "id": "service-corporate", "title": "Corporate Events", "description": "Professional events that make an impact.", "icon": "BriefcaseBusiness", "destination": "#contact", "visible": true },
+    { "id": "service-birthdays", "title": "Birthdays", "description": "Fun and memorable celebrations.", "icon": "CakeSlice", "destination": "#contact", "visible": true },
+    { "id": "service-social", "title": "Social Gatherings", "description": "Moments with friends and family.", "icon": "GlassWater", "destination": "#contact", "visible": true },
+    { "id": "service-design", "title": "Event Design", "description": "Unique themes and stunning setups.", "icon": "Flower2", "destination": "#contact", "visible": true },
+    { "id": "service-catering", "title": "Food & Catering", "description": "Custom menus, thoughtful presentation and seamless service.", "icon": "ChefHat", "destination": "#contact", "visible": true }
+  ],
+  "eventRequirements": [
+    { "id": "requirement-catering", "label": "Food & Catering", "visible": true },
+    { "id": "requirement-design", "label": "Event Design", "visible": true }
+  ],
+  "about": {
+    "label": "About Luna Event Planners",
+    "heading": "We Plan More Than Events We Create",
+    "scriptPhrase": "Memories",
+    "description": "With a passion for perfection and an eye for detail, Luna Event Planners brings your vision to life. We believe every event is a story, and our goal is to make yours extraordinary.",
+    "image": "/assets/about-event.jpg",
+    "focalPosition": "center 52%"
+  },
+  "gallerySection": { "label": "Our work", "heading": "Moments We’ve Created", "linkLabel": "View Gallery", "linkDestination": "#gallery" },
+  "gallery": [
+    { "id": "gallery-weddings", "slug": "weddings", "title": "Weddings", "category": "Weddings", "caption": "", "image": "/assets/gallery-weddings.jpg", "images": [{ "id": "gallery-weddings-cover", "url": "/assets/gallery-weddings.jpg", "width": 1400, "height": 931, "ratio": 1.504, "orientation": "Landscape", "visible": true, "featured": true }], "focalPosition": "center 55%", "destination": "/gallery/weddings", "featured": true, "visible": true },
+    { "id": "gallery-corporate", "slug": "corporate-events", "title": "Corporate Events", "category": "Corporate Events", "caption": "", "image": "/assets/gallery-corporate.jpg", "images": [{ "id": "gallery-corporate-cover", "url": "/assets/gallery-corporate.jpg", "width": 1400, "height": 904, "ratio": 1.549, "orientation": "Landscape", "visible": true, "featured": true }], "focalPosition": "center 52%", "destination": "/gallery/corporate-events", "featured": true, "visible": true },
+    { "id": "gallery-birthdays", "slug": "birthdays", "title": "Birthdays", "category": "Birthdays", "caption": "", "image": "/assets/gallery-birthdays.jpg", "images": [{ "id": "gallery-birthdays-cover", "url": "/assets/gallery-birthdays.jpg", "width": 1400, "height": 2037, "ratio": 0.687, "orientation": "Portrait", "visible": true, "featured": true }], "focalPosition": "center 50%", "destination": "/gallery/birthdays", "featured": true, "visible": true },
+    { "id": "gallery-social", "slug": "social-gatherings", "title": "Social Gatherings", "category": "Social Gatherings", "caption": "", "image": "/assets/gallery-social.jpg", "images": [{ "id": "gallery-social-cover", "url": "/assets/gallery-social.jpg", "width": 1400, "height": 935, "ratio": 1.497, "orientation": "Landscape", "visible": true, "featured": true }], "focalPosition": "center 48%", "destination": "/gallery/social-gatherings", "featured": true, "visible": true }
+  ],
+  "catering": {
+    "heading": "Every detail, right down to the menu.",
+    "description": "From menu planning and cuisine selection to buffet styling and coordinated service, we shape food experiences around the event. Live counters and specialty service can be discussed during consultation, subject to availability.",
+    "image": "/assets/catering-buffet.jpg",
+    "features": ["Customized menu coordination", "Presentation and buffet styling", "Wedding, birthday and corporate catering"],
+    "buttonLabel": "Discuss catering",
+    "buttonDestination": "enquiry"
+  },
+  "testimonialsSection": { "label": "Testimonials", "heading": "What Our Clients Say", "note": "Sample content. Replace with authorized reviews before launch." },
+  "testimonials": [
+    { "id": "testimonial-1", "name": "Sample client review", "eventType": "Wedding planning", "text": "Our celebration felt effortless from the first conversation to the final candle. Every detail was considered, calm and beautifully executed.", "image": "", "eventDate": "", "location": "", "featured": true, "visible": true },
+    { "id": "testimonial-2", "name": "Sample client review", "eventType": "Corporate event", "text": "Luna gave our corporate evening a clear creative direction and handled the moving parts with confidence. The room felt completely transformed.", "image": "", "eventDate": "", "location": "", "featured": false, "visible": true }
+  ],
+  "consultation": {
+    "label": "Let’s plan together",
+    "heading": "Your Next Event Starts Here",
+    "description": "Tell us about your event, and our team will get in touch to create a personalized plan just for you.",
+    "buttonLabel": "Get a Free Consultation",
+    "image": "/assets/consultation-table.jpg"
+  },
+  "posters": [],
+  "footer": {
+    "tagline": "We Create, You Celebrate",
+    "description": "Thoughtful planning for memorable celebrations.",
+    "email": "",
+    "phone": "",
+    "address": "",
+    "instagram": "",
+    "facebook": "",
+    "linkedin": "",
+    "copyright": "Luna Event Planners © 2026"
+  },
+  "updatedAt": "2026-10-10T00:00:00.000Z"
+}

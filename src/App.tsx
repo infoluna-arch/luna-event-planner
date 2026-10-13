@@ -1,0 +1,27 @@
+import { useEffect, useState } from 'react'
+import { api } from './api'
+import type { SiteContent } from './types'
+import PublicSite from './PublicSite'
+import AdminApp from './AdminApp'
+import GalleryPage from './GalleryPage'
+import { BlogArticlePage, BlogListingPage } from './BlogPages'
+
+export default function App() {
+  const [content, setContent] = useState<SiteContent | null>(null)
+  const [error, setError] = useState('')
+  const isAdmin = window.location.pathname.startsWith('/admin')
+  const gallerySlug = window.location.pathname.match(/^\/gallery\/([^/]+)\/?$/)?.[1]
+  const blogPreviewId = window.location.pathname.match(/^\/blog\/preview\/([^/]+)\/?$/)?.[1]
+  const blogSlug = window.location.pathname.match(/^\/blog\/([^/]+)\/?$/)?.[1]
+  const blogIndex = /^\/blog\/?$/.test(window.location.pathname)
+
+  useEffect(() => { api.content().then(setContent).catch((reason) => setError(reason.message)) }, [])
+  if (isAdmin) return <AdminApp initialContent={content} onContentChange={setContent} />
+  if (error) return <main className="site-state"><h1>We’ll be right back.</h1><p>{error}</p><button className="button" onClick={() => window.location.reload()}>Try again</button></main>
+  if (!content) return <main className="site-state" aria-live="polite"><img src="/assets/luna-logo-dark.png" alt="Luna Event Planners" /><p>Preparing your experience…</p></main>
+  if (gallerySlug) return <GalleryPage content={content} slug={decodeURIComponent(gallerySlug)} />
+  if (blogPreviewId) return <BlogArticlePage content={content} previewId={decodeURIComponent(blogPreviewId)} />
+  if (blogSlug) return <BlogArticlePage content={content} slug={decodeURIComponent(blogSlug)} />
+  if (blogIndex) return <BlogListingPage content={content} />
+  return <PublicSite content={content} />
+}
