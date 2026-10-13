@@ -1,0 +1,21 @@
+name: Publish scheduled blogs
+
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Publish eligible Luna blogs
+        env:
+          SITE_URL: ${{ secrets.LUNA_SITE_URL }}
+          SCHEDULER_SECRET: ${{ secrets.LUNA_SCHEDULER_SECRET }}
+        run: |
+          test -n "$SITE_URL"
+          test -n "$SCHEDULER_SECRET"
+          curl --fail --silent --show-error --request POST \
+            --header "Authorization: Bearer $SCHEDULER_SECRET" \
+            "$SITE_URL/api/internal/blog-publish"

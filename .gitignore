@@ -1,8 +1,12 @@
 node_modules/
 dist/
+public/app-assets/
 artifacts/
 .env
 public/uploads/*
 !public/uploads/.gitkeep
 data/enquiries.json
 npm-debug.log*
+
+.vercel
+.env*

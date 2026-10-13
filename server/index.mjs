@@ -4,9 +4,9 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import express from 'express'
-import session from 'express-session'
 import multer from 'multer'
 import sharp from 'sharp'
+import { createClient } from '@supabase/supabase-js'
 import { defaultThemes, defaultThemeSettings } from './themes.mjs'
 import { resolveTheme, themeRuntime, validateThemeSchedules } from './theme-scheduler.mjs'
 import { blogSlugify, cleanBlogText, escapeHtml, normalizeBlog, promoteScheduledPosts, publicBlog, renderMarkdownHtml, validateBlog, xmlEscape } from './blog-utils.mjs'
@@ -21,27 +21,51 @@ const uploadsDir = path.join(root, 'public', 'uploads')
 const blogUploadsDir = process.env.BLOG_UPLOADS_DIR ? path.resolve(process.env.BLOG_UPLOADS_DIR) : path.join(uploadsDir, 'blog')
 const port = Number(process.env.API_PORT || 8787)
 const adminPassword = process.env.ADMIN_PASSWORD
+const sessionSecret = process.env.SESSION_SECRET || (process.env.NODE_ENV === 'production' ? '' : crypto.randomBytes(32).toString('hex'))
+const supabaseUrl = String(process.env.SUPABASE_URL || '')
+const supabaseServiceKey = String(process.env.SUPABASE_SERVICE_ROLE_KEY || '')
+const supabase = supabaseUrl && supabaseServiceKey ? createClient(supabaseUrl, supabaseServiceKey, { auth: { persistSession: false, autoRefreshToken: false } }) : null
+const storageBucket = process.env.SUPABASE_STORAGE_BUCKET || 'luna-public'
 
 if (!adminPassword) throw new Error('ADMIN_PASSWORD is required. Copy .env.example to .env for local development.')
-if (process.env.NODE_ENV === 'production' && !process.env.SITE_ORIGIN) throw new Error('SITE_ORIGIN is required in production.')
-if (process.env.NODE_ENV === 'production' && !process.env.SCHEDULER_SECRET) throw new Error('SCHEDULER_SECRET is required in production.')
-if (process.env.NODE_ENV === 'production' && !process.env.BLOG_UPLOADS_DIR) throw new Error('BLOG_UPLOADS_DIR must point to persistent production storage.')
+if (process.env.NODE_ENV === 'production' && !sessionSecret) throw new Error('SESSION_SECRET is required in production.')
+if (process.env.NODE_ENV === 'production' && !supabase) throw new Error('SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are required in production.')
+if (process.env.NODE_ENV === 'production' && !process.env.SITE_ORIGIN && !process.env.VERCEL_PROJECT_PRODUCTION_URL) throw new Error('SITE_ORIGIN is required in production.')
+if (process.env.NODE_ENV === 'production' && !process.env.SCHEDULER_SECRET && !process.env.CRON_SECRET) throw new Error('SCHEDULER_SECRET or CRON_SECRET is required in production.')
 
-await fs.mkdir(dataDir, { recursive: true })
-await fs.mkdir(uploadsDir, { recursive: true })
-await fs.mkdir(blogUploadsDir, { recursive: true })
+if (!supabase) {
+  await fs.mkdir(dataDir, { recursive: true })
+  await fs.mkdir(uploadsDir, { recursive: true })
+  await fs.mkdir(blogUploadsDir, { recursive: true })
+}
 
-async function readJson(file, fallback) {
+async function readLocalJson(file, fallback) {
   try { return JSON.parse(await fs.readFile(file, 'utf8')) } catch { return fallback }
 }
 
+const documentKey = (file) => file === contentFile ? 'content' : file === enquiriesFile ? 'enquiries' : file === blogsFile ? 'blogs' : ''
+
+async function readJson(file, fallback) {
+  const key = documentKey(file)
+  if (!supabase || !key) return readLocalJson(file, fallback)
+  const { data, error } = await supabase.from('luna_documents').select('value').eq('key', key).maybeSingle()
+  if (error) throw error
+  return data?.value ?? fallback
+}
+
 async function writeJson(file, value) {
+  const key = documentKey(file)
+  if (supabase && key) {
+    const { error } = await supabase.from('luna_documents').upsert({ key, value, updated_at: new Date().toISOString() })
+    if (error) throw error
+    return
+  }
   const temp = `${file}.${crypto.randomUUID()}.tmp`
   await fs.writeFile(temp, JSON.stringify(value, null, 2), 'utf8')
   await fs.rename(temp, file)
 }
 
-const defaults = await readJson(defaultsFile, {})
+const defaults = await readLocalJson(defaultsFile, {})
 const savedContent = await readJson(contentFile, {})
 const slugify = (value) => String(value || '').toLowerCase().trim().replace(/&/g, 'and').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
 const fallbackRequirements = [
@@ -109,7 +133,7 @@ function migrateContent(source) {
 }
 
 function decorateContent(content, req, now = new Date()) {
-  const requestedPreview = typeof req?.query?.themePreview === 'string' && req.session?.isAdmin ? req.query.themePreview : ''
+  const requestedPreview = typeof req?.query?.themePreview === 'string' && isAdminRequest(req) ? req.query.themePreview : ''
   const resolved = resolveTheme(content, now, requestedPreview)
   return { ...content, activeTheme: resolved.theme, themeRuntime: themeRuntime(content, resolved, now, Boolean(requestedPreview)) }
 }
@@ -126,7 +150,7 @@ async function readPromotedBlogs(now = new Date()) {
 }
 
 function siteOrigin(req) {
-  const configured = String(process.env.SITE_ORIGIN || '').trim().replace(/\/$/, '')
+  const configured = String(process.env.SITE_ORIGIN || (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : '')).trim().replace(/\/$/, '')
   if (configured) {
     try {
       const url = new URL(configured)
@@ -152,22 +176,40 @@ function validateCanonicalOrigin(post) {
 const app = express()
 app.disable('x-powered-by')
 app.use(express.json({ limit: '2mb' }))
-app.use(session({
-  name: 'luna_admin',
-  secret: process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex'),
-  resave: false,
-  saveUninitialized: false,
-  cookie: { httpOnly: true, sameSite: 'strict', secure: false, maxAge: 8 * 60 * 60 * 1000 },
-}))
+
+function cookieValue(req, name) {
+  const match = String(req.headers.cookie || '').split(';').map((part) => part.trim()).find((part) => part.startsWith(`${name}=`))
+  return match ? decodeURIComponent(match.slice(name.length + 1)) : ''
+}
+
+function adminToken(timestamp = Date.now()) {
+  const value = String(timestamp)
+  return `${value}.${crypto.createHmac('sha256', sessionSecret).update(value).digest('hex')}`
+}
+
+function isAdminRequest(req) {
+  const [timestamp, signature] = cookieValue(req, 'luna_admin').split('.')
+  if (!timestamp || !signature || Date.now() - Number(timestamp) > 8 * 60 * 60 * 1000) return false
+  const expected = crypto.createHmac('sha256', sessionSecret).update(timestamp).digest('hex')
+  const supplied = Buffer.from(signature)
+  const valid = Buffer.from(expected)
+  return supplied.length === valid.length && crypto.timingSafeEqual(supplied, valid)
+}
+
+function setAdminCookie(res, value, maxAge = 8 * 60 * 60) {
+  const secure = process.env.NODE_ENV === 'production' ? '; Secure' : ''
+  res.setHeader('Set-Cookie', `luna_admin=${encodeURIComponent(value)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAge}${secure}`)
+}
 
 function requireAdmin(req, res, next) {
-  if (req.session?.isAdmin) return next()
+  if (isAdminRequest(req)) return next()
   res.status(401).json({ error: 'Authentication required.' })
 }
 
 function validateOrigin(req, res, next) {
   const origin = req.get('origin')
-  if (!origin || /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin)) return next()
+  const configured = String(process.env.SITE_ORIGIN || (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : '')).replace(/\/$/, '')
+  if (!origin || origin === configured || /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin)) return next()
   res.status(403).json({ error: 'Origin not allowed.' })
 }
 
@@ -186,15 +228,12 @@ app.post('/api/admin/login', validateOrigin, (req, res) => {
   const valid = provided.length === expected.length && crypto.timingSafeEqual(provided, expected)
   if (!valid) { current.count += 1; attempts.set(key, current); return res.status(401).json({ error: 'Incorrect password.' }) }
   attempts.delete(key)
-  req.session.regenerate((error) => {
-    if (error) return res.status(500).json({ error: 'Could not start a session.' })
-    req.session.isAdmin = true
-    res.json({ authenticated: true })
-  })
+  setAdminCookie(res, adminToken())
+  res.json({ authenticated: true })
 })
 
-app.post('/api/admin/logout', requireAdmin, validateOrigin, (req, res) => req.session.destroy(() => res.json({ authenticated: false })))
-app.get('/api/admin/session', (req, res) => res.json({ authenticated: Boolean(req.session?.isAdmin) }))
+app.post('/api/admin/logout', requireAdmin, validateOrigin, (_req, res) => { setAdminCookie(res, '', 0); res.json({ authenticated: false }) })
+app.get('/api/admin/session', (req, res) => res.json({ authenticated: isAdminRequest(req) }))
 
 app.get('/api/content', async (req, res) => {
   const content = migrateContent(await readJson(contentFile, defaults))
@@ -286,8 +325,8 @@ app.get('/api/blogs/:slug', async (req, res) => {
   res.status(404).json({ error: 'Blog post not found.' })
 })
 
-app.post('/api/internal/blog-publish', async (req, res) => {
-  const secret = String(process.env.SCHEDULER_SECRET || '')
+app.all('/api/internal/blog-publish', async (req, res) => {
+  const secret = String(process.env.SCHEDULER_SECRET || process.env.CRON_SECRET || '')
   if (!secret) return res.status(503).json({ error: 'Scheduler is not configured.' })
   const provided = String(req.get('authorization') || '').replace(/^Bearer\s+/i, '')
   const expectedBuffer = Buffer.from(secret)
@@ -300,6 +339,17 @@ app.post('/api/internal/blog-publish', async (req, res) => {
   res.json({ published: promoted.posts.filter((post, index) => post.status === 'published' && before[index]?.status === 'scheduled').length, checkedAt: new Date().toISOString() })
 })
 
+async function storeMedia(buffer, pathname, contentType, localDirectory = uploadsDir) {
+  if (supabase) {
+    const { error } = await supabase.storage.from(storageBucket).upload(pathname, buffer, { contentType, upsert: true, cacheControl: '31536000' })
+    if (error) throw error
+    return supabase.storage.from(storageBucket).getPublicUrl(pathname).data.publicUrl
+  }
+  await fs.mkdir(localDirectory, { recursive: true })
+  await fs.writeFile(path.join(localDirectory, path.basename(pathname)), buffer)
+  return `/uploads/${pathname}`
+}
+
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 8 * 1024 * 1024, files: 1 } })
 app.post('/api/admin/upload', requireAdmin, validateOrigin, upload.single('image'), async (req, res) => {
   if (!req.file) return res.status(400).json({ error: 'Choose an image to upload.' })
@@ -309,10 +359,11 @@ app.post('/api/admin/upload', requireAdmin, validateOrigin, upload.single('image
     const metadata = await image.metadata()
     if (!metadata.width || !metadata.height || metadata.width > 9000 || metadata.height > 9000) throw new Error('Unsupported dimensions')
     const filename = `${Date.now()}-${crypto.randomBytes(8).toString('hex')}.webp`
-    await image.webp({ quality: 88 }).toFile(path.join(uploadsDir, filename))
+    const optimized = await image.webp({ quality: 88 }).toBuffer()
+    const url = await storeMedia(optimized, filename, 'image/webp')
     const ratio = metadata.width / metadata.height
     const orientation = Math.abs(ratio - 1) < .03 ? 'Square' : ratio > 1 ? 'Landscape' : 'Portrait'
-    res.json({ url: `/uploads/${filename}`, width: metadata.width, height: metadata.height, ratio: Number(ratio.toFixed(3)), orientation })
+    res.json({ url, width: metadata.width, height: metadata.height, ratio: Number(ratio.toFixed(3)), orientation })
   } catch { res.status(400).json({ error: 'The uploaded file is not a valid image.' }) }
 })
 
@@ -323,16 +374,11 @@ app.post('/api/admin/blog-image', requireAdmin, validateOrigin, blogImageUpload.
   try {
     const hash = crypto.createHash('sha256').update(req.file.buffer).digest('hex').slice(0, 24)
     const filename = `${hash}.webp`
-    const target = path.join(blogUploadsDir, filename)
-    let metadata
-    try { metadata = await sharp(target).metadata() } catch {
-      const image = sharp(req.file.buffer, { failOn: 'warning' }).rotate().resize({ width: 2000, height: 2000, fit: 'inside', withoutEnlargement: true })
-      metadata = await image.metadata()
-      if (!metadata.width || !metadata.height || metadata.width > 9000 || metadata.height > 9000) throw new Error('Unsupported dimensions')
-      await image.webp({ quality: 86 }).toFile(target)
-      metadata = await sharp(target).metadata()
-    }
-    res.json({ url: `/uploads/blog/${filename}`, width: metadata.width, height: metadata.height, type: 'image/webp' })
+    const image = sharp(req.file.buffer, { failOn: 'warning' }).rotate().resize({ width: 2000, height: 2000, fit: 'inside', withoutEnlargement: true })
+    const { data: optimized, info } = await image.webp({ quality: 86 }).toBuffer({ resolveWithObject: true })
+    if (!info.width || !info.height || info.width > 9000 || info.height > 9000) throw new Error('Unsupported dimensions')
+    const url = await storeMedia(optimized, `blog/${filename}`, 'image/webp', blogUploadsDir)
+    res.json({ url, width: info.width, height: info.height, type: 'image/webp' })
   } catch { res.status(400).json({ error: 'The uploaded file is not a valid image.' }) }
 })
 
@@ -344,8 +390,8 @@ app.post('/api/admin/theme-video', requireAdmin, validateOrigin, videoUpload.sin
   if (!mp4 && !webm) return res.status(415).json({ error: 'Use a valid MP4 or WebM video up to 25 MB.' })
   const extension = mp4 ? 'mp4' : 'webm'
   const filename = `${Date.now()}-${crypto.randomBytes(8).toString('hex')}.${extension}`
-  await fs.writeFile(path.join(uploadsDir, filename), req.file.buffer)
-  res.json({ url: `/uploads/${filename}`, size: req.file.size, type: req.file.mimetype })
+  const url = await storeMedia(req.file.buffer, filename, req.file.mimetype)
+  res.json({ url, size: req.file.size, type: req.file.mimetype })
 })
 
 const recentSubmissions = new Map()
@@ -524,4 +570,6 @@ app.use((error, req, res, _next) => {
   res.status(500).json({ error: 'The server could not complete that request.' })
 })
 
-app.listen(port, '127.0.0.1', () => console.log(`Luna API ready at http://127.0.0.1:${port}`))
+if (!process.env.VERCEL) app.listen(port, '127.0.0.1', () => console.log(`Luna API ready at http://127.0.0.1:${port}`))
+
+export default app
