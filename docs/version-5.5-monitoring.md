@@ -12,4 +12,6 @@ The endpoint is `POST /api/internal/health-check`. It performs a bounded, read-o
 
 Failed scheduled checks create or update one GitHub issue instead of producing repeated issues. A successful recovery check comments on and closes that incident. Repository notification preferences determine how GitHub delivers issue and workflow notifications.
 
+The manual workflow input `simulate_failure` deliberately uses an invalid scheduler credential. It exists only to verify incident and recovery notification behavior; it never changes Supabase state or exposes the real secret.
+
 The monitor creates genuine database activity and reports availability. It does not guarantee that Supabase will exempt a Free Plan project from inactivity pausing. Database records contain structured content and image URLs; Supabase Storage contains the image files themselves. A database export is not an image backup.

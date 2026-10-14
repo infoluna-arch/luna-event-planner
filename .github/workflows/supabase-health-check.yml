@@ -5,6 +5,12 @@ on:
     # GitHub cron is UTC. These are 00:00, 04:00, 08:00, 12:00, 16:00 and 20:00 Asia/Kolkata.
     - cron: '30 2,6,10,14,18,22 * * *'
   workflow_dispatch:
+    inputs:
+      simulate_failure:
+        description: 'Use an invalid credential to test incident and recovery alerts'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -23,13 +29,16 @@ jobs:
         env:
           SITE_URL: ${{ secrets.LUNA_SITE_URL }}
           HEALTH_CHECK_SECRET: ${{ secrets.LUNA_HEALTH_CHECK_SECRET }}
+          SIMULATE_FAILURE: ${{ inputs.simulate_failure || false }}
         run: |
           test -n "$SITE_URL"
           test -n "$HEALTH_CHECK_SECRET"
+          auth_secret="$HEALTH_CHECK_SECRET"
+          if [ "$SIMULATE_FAILURE" = "true" ]; then auth_secret="intentional-invalid-health-secret"; fi
           status=$(curl --silent --show-error --output health-result.json --write-out "%{http_code}" \
             --request POST \
             --max-time 15 \
-            --header "Authorization: Bearer $HEALTH_CHECK_SECRET" \
+            --header "Authorization: Bearer $auth_secret" \
             "$SITE_URL/api/internal/health-check" || true)
           echo "status=$status" >> "$GITHUB_OUTPUT"
           if [[ "$status" =~ ^2 ]]; then
@@ -51,8 +60,10 @@ jobs:
             const body = `A scheduled Luna database health check failed at ${new Date().toISOString()} (HTTP ${process.env.HEALTH_STATUS || 'network failure'}).\n\nRecommended action: check the Vercel function logs and the Supabase project status, then use the workflow's **Run workflow** action to confirm recovery. Credentials and response bodies are intentionally omitted.`;
             if (!existing) await github.rest.issues.create({ owner: context.repo.owner, repo: context.repo.repo, title, body, labels: ['monitoring'] }).catch(async () => github.rest.issues.create({ owner: context.repo.owner, repo: context.repo.repo, title, body }));
             else {
-              if (existing.state === 'closed') await github.rest.issues.update({ owner: context.repo.owner, repo: context.repo.repo, issue_number: existing.number, state: 'open' });
-              await github.rest.issues.createComment({ owner: context.repo.owner, repo: context.repo.repo, issue_number: existing.number, body });
+              if (existing.state === 'closed') {
+                await github.rest.issues.update({ owner: context.repo.owner, repo: context.repo.repo, issue_number: existing.number, state: 'open' });
+                await github.rest.issues.createComment({ owner: context.repo.owner, repo: context.repo.repo, issue_number: existing.number, body });
+              }
             }
 
       - name: Send recovery notification
