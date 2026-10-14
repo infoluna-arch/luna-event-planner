@@ -5,9 +5,12 @@ import PublicSite from './PublicSite'
 import AdminApp from './AdminApp'
 import GalleryPage from './GalleryPage'
 import { BlogArticlePage, BlogListingPage } from './BlogPages'
+import bundledContent from '../data/content.json'
+
+const publicFallback = bundledContent as unknown as SiteContent
 
 export default function App() {
-  const [content, setContent] = useState<SiteContent | null>(null)
+  const [content, setContent] = useState<SiteContent | null>(() => window.location.pathname.startsWith('/admin') ? null : publicFallback)
   const [error, setError] = useState('')
   const isAdmin = window.location.pathname.startsWith('/admin')
   const gallerySlug = window.location.pathname.match(/^\/gallery\/([^/]+)\/?$/)?.[1]
@@ -17,7 +20,7 @@ export default function App() {
 
   useEffect(() => { api.content().then(setContent).catch((reason) => setError(reason.message)) }, [])
   if (isAdmin) return <AdminApp initialContent={content} onContentChange={setContent} />
-  if (error) return <main className="site-state"><h1>We’ll be right back.</h1><p>{error}</p><button className="button" onClick={() => window.location.reload()}>Try again</button></main>
+  if (error && !content) return <main className="site-state"><h1>We’ll be right back.</h1><p>{error}</p><button className="button" onClick={() => window.location.reload()}>Try again</button></main>
   if (!content) return <main className="site-state" aria-live="polite"><img src="/assets/luna-logo-dark.png" alt="Luna Event Planners" /><p>Preparing your experience…</p></main>
   if (gallerySlug) return <GalleryPage content={content} slug={decodeURIComponent(gallerySlug)} />
   if (blogPreviewId) return <BlogArticlePage content={content} previewId={decodeURIComponent(blogPreviewId)} />

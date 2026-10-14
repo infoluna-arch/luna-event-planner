@@ -66,7 +66,11 @@ async function writeJson(file, value) {
 }
 
 const defaults = await readLocalJson(defaultsFile, {})
-const savedContent = await readJson(contentFile, {})
+const [savedContent, savedEnquiries, savedBlogs] = await Promise.all([
+  readJson(contentFile, {}),
+  readJson(enquiriesFile, null),
+  readJson(blogsFile, null),
+])
 const slugify = (value) => String(value || '').toLowerCase().trim().replace(/&/g, 'and').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
 const fallbackRequirements = [
   { id: 'requirement-catering', label: 'Food & Catering', visible: true },
@@ -138,9 +142,11 @@ function decorateContent(content, req, now = new Date()) {
   return { ...content, activeTheme: resolved.theme, themeRuntime: themeRuntime(content, resolved, now, Boolean(requestedPreview)) }
 }
 const initialContent = migrateContent(Object.keys(savedContent).length ? savedContent : defaults)
-if (!Object.keys(savedContent).length || JSON.stringify(initialContent) !== JSON.stringify(savedContent)) await writeJson(contentFile, initialContent)
-if (!Array.isArray(await readJson(enquiriesFile, null))) await writeJson(enquiriesFile, [])
-if (!Array.isArray(await readJson(blogsFile, null))) await writeJson(blogsFile, [])
+await Promise.all([
+  (!Object.keys(savedContent).length || JSON.stringify(initialContent) !== JSON.stringify(savedContent)) ? writeJson(contentFile, initialContent) : null,
+  !Array.isArray(savedEnquiries) ? writeJson(enquiriesFile, []) : null,
+  !Array.isArray(savedBlogs) ? writeJson(blogsFile, []) : null,
+])
 
 async function readPromotedBlogs(now = new Date()) {
   const current = await readJson(blogsFile, [])
@@ -209,7 +215,9 @@ function requireAdmin(req, res, next) {
 function validateOrigin(req, res, next) {
   const origin = req.get('origin')
   const configured = String(process.env.SITE_ORIGIN || (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : '')).replace(/\/$/, '')
-  if (!origin || origin === configured || /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin)) return next()
+  const forwardedProtocol = String(req.get('x-forwarded-proto') || req.protocol).split(',')[0].trim()
+  const requestOrigin = `${forwardedProtocol}://${req.get('host')}`.replace(/\/$/, '')
+  if (!origin || origin === configured || origin === requestOrigin || /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin)) return next()
   res.status(403).json({ error: 'Origin not allowed.' })
 }
 
@@ -236,7 +244,10 @@ app.post('/api/admin/logout', requireAdmin, validateOrigin, (_req, res) => { set
 app.get('/api/admin/session', (req, res) => res.json({ authenticated: isAdminRequest(req) }))
 
 app.get('/api/content', async (req, res) => {
+  const queryStarted = performance.now()
   const content = migrateContent(await readJson(contentFile, defaults))
+  res.set('Server-Timing', `supabase;dur=${(performance.now() - queryStarted).toFixed(1)}`)
+  res.set('Cache-Control', req.query.themePreview ? 'private, no-store' : 'public, max-age=30, s-maxage=60, stale-while-revalidate=300')
   const decorated = decorateContent(content, req)
   if (!decorated.themeRuntime.preview && content.themeSettings.lastResolvedThemeId !== decorated.activeTheme.id) {
     content.themeSettings.lastResolvedThemeId = decorated.activeTheme.id
