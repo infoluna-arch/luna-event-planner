@@ -1,4 +1,4 @@
-import type { BlogListResponse, BlogPost, Enquiry, SiteContent } from './types'
+import type { BlogListResponse, BlogPost, Enquiry, HealthSummary, SiteContent } from './types'
 
 async function request<T>(url: string, options?: RequestInit): Promise<T> {
   const response = await fetch(url, { credentials: 'same-origin', ...options, headers: { 'Content-Type': 'application/json', ...(options?.headers || {}) } })
@@ -15,6 +15,7 @@ export const api = {
   saveContent: (content: SiteContent) => request<{ content: SiteContent; message: string }>('/api/admin/content', { method: 'PUT', body: JSON.stringify(content) }),
   resetContent: () => request<{ content: SiteContent; message: string }>('/api/admin/content/reset', { method: 'POST' }),
   enquiries: () => request<Enquiry[]>('/api/admin/enquiries'),
+  health: () => request<HealthSummary>('/api/admin/health'),
   updateEnquiry: (id: string, status: string) => request<Enquiry>(`/api/admin/enquiries/${id}`, { method: 'PATCH', body: JSON.stringify({ status }) }),
   deleteEnquiry: (id: string) => request<{ deleted: boolean }>(`/api/admin/enquiries/${id}`, { method: 'DELETE' }),
   blogs: (page = 1) => request<BlogListResponse>(`/api/blogs?page=${page}`),
@@ -45,5 +46,10 @@ export const api = {
     const data = await response.json()
     if (!response.ok) throw new Error(data.error || 'Blog image upload failed.')
     return data as { url: string; width: number; height: number; type: string }
+  },
+  downloadImageBackup: async (url: string, filename: string) => {
+    const response = await fetch(`/api/admin/image-backup?url=${encodeURIComponent(url)}&filename=${encodeURIComponent(filename)}`, { credentials: 'same-origin' })
+    if (!response.ok) { const data = await response.json().catch(() => ({})); throw new Error(data.error || 'Image download failed.') }
+    return response.blob()
   },
 }

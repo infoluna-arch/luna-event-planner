@@ -2,12 +2,14 @@ import { useEffect, useMemo, useState } from 'react'
 import { ArrowLeft, Eye, FileText, Image as ImageIcon, LoaderCircle, Plus, Save, Search, Send, Trash2, Upload, X } from 'lucide-react'
 import { api } from './api'
 import type { BlogPost, BlogStatus } from './types'
+import { useBackupReminder } from './BackupReminder'
 
 const blankPost = (): BlogPost => ({ id: '', title: '', slug: '', slugHistory: [], excerpt: '', content: '', featuredImage: '', featuredImageWidth: 0, featuredImageHeight: 0, imageAlt: '', seoTitle: '', metaDescription: '', canonicalUrl: '', author: 'Luna Event Planners', category: '', tags: [], status: 'draft', scheduleTimezone: 'Asia/Kolkata', scheduledAt: '', publishedAt: '', createdAt: '', updatedAt: '' })
 const slugify = (value: string) => value.toLowerCase().trim().replace(/&/g, 'and').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 120)
 const formatDate = (value: string) => value ? new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata' }).format(new Date(value)) : '—'
 
 export default function BlogManager() {
+  const { remindUploads } = useBackupReminder()
   const [posts, setPosts] = useState<BlogPost[]>([])
   const [editing, setEditing] = useState<BlogPost | null>(null)
   const [query, setQuery] = useState('')
@@ -53,7 +55,7 @@ export default function BlogManager() {
     if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) { setError('Use a PNG, JPEG, or WebP image.'); return }
     if (file.size > 8 * 1024 * 1024) { setError('Choose an image smaller than 8 MB.'); return }
     setUploading(true); setError('')
-    try { const image = await api.uploadBlogImage(file); setEditing((current) => current ? { ...current, featuredImage: image.url, featuredImageWidth: image.width, featuredImageHeight: image.height } : current) } catch (reason) { setError(reason instanceof Error ? reason.message : 'Image upload failed.') } finally { setUploading(false) }
+    try { const image = await api.uploadBlogImage(file); setEditing((current) => current ? { ...current, featuredImage: image.url, featuredImageWidth: image.width, featuredImageHeight: image.height } : current); remindUploads([{ filename: file.name, url: image.url, file }]) } catch (reason) { setError(reason instanceof Error ? reason.message : 'Image upload failed.') } finally { setUploading(false) }
   }
   return <div className="blog-admin">
     <section className="blog-admin-heading"><div><p className="admin-eyebrow">SEO publishing</p><h2>Blog management</h2><p>Create searchable, image-led planning stories and control when they become public.</p></div><button onClick={create}><Plus />Create blog</button></section>

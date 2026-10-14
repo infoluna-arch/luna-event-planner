@@ -1,0 +1,73 @@
+name: Supabase health check
+
+on:
+  schedule:
+    # GitHub cron is UTC. These are 00:00, 04:00, 08:00, 12:00, 16:00 and 20:00 Asia/Kolkata.
+    - cron: '30 2,6,10,14,18,22 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: luna-supabase-health
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check Luna Supabase
+        id: health
+        env:
+          SITE_URL: ${{ secrets.LUNA_SITE_URL }}
+          HEALTH_CHECK_SECRET: ${{ secrets.LUNA_HEALTH_CHECK_SECRET }}
+        run: |
+          test -n "$SITE_URL"
+          test -n "$HEALTH_CHECK_SECRET"
+          status=$(curl --silent --show-error --output health-result.json --write-out "%{http_code}" \
+            --request POST \
+            --max-time 15 \
+            --header "Authorization: Bearer $HEALTH_CHECK_SECRET" \
+            "$SITE_URL/api/internal/health-check" || true)
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+          if [[ "$status" =~ ^2 ]]; then
+            echo "healthy=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "healthy=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Open or update incident alert
+        if: steps.health.outputs.healthy != 'true'
+        uses: actions/github-script@v7
+        env:
+          HEALTH_STATUS: ${{ steps.health.outputs.status }}
+        with:
+          script: |
+            const title = '[Monitoring] Supabase database health incident';
+            const issues = await github.paginate(github.rest.issues.listForRepo, { owner: context.repo.owner, repo: context.repo.repo, state: 'all', per_page: 100 });
+            const existing = issues.find(issue => !issue.pull_request && issue.title === title);
+            const body = `A scheduled Luna database health check failed at ${new Date().toISOString()} (HTTP ${process.env.HEALTH_STATUS || 'network failure'}).\n\nRecommended action: check the Vercel function logs and the Supabase project status, then use the workflow's **Run workflow** action to confirm recovery. Credentials and response bodies are intentionally omitted.`;
+            if (!existing) await github.rest.issues.create({ owner: context.repo.owner, repo: context.repo.repo, title, body, labels: ['monitoring'] }).catch(async () => github.rest.issues.create({ owner: context.repo.owner, repo: context.repo.repo, title, body }));
+            else {
+              if (existing.state === 'closed') await github.rest.issues.update({ owner: context.repo.owner, repo: context.repo.repo, issue_number: existing.number, state: 'open' });
+              await github.rest.issues.createComment({ owner: context.repo.owner, repo: context.repo.repo, issue_number: existing.number, body });
+            }
+
+      - name: Send recovery notification
+        if: steps.health.outputs.healthy == 'true'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const title = '[Monitoring] Supabase database health incident';
+            const issues = await github.paginate(github.rest.issues.listForRepo, { owner: context.repo.owner, repo: context.repo.repo, state: 'open', per_page: 100 });
+            const existing = issues.find(issue => !issue.pull_request && issue.title === title);
+            if (existing) {
+              await github.rest.issues.createComment({ owner: context.repo.owner, repo: context.repo.repo, issue_number: existing.number, body: `Recovery confirmed by a scheduled check at ${new Date().toISOString()}. The database query is healthy again.` });
+              await github.rest.issues.update({ owner: context.repo.owner, repo: context.repo.repo, issue_number: existing.number, state: 'closed', state_reason: 'completed' });
+            }
+
+      - name: Mark failed check
+        if: steps.health.outputs.healthy != 'true'
+        run: exit 1

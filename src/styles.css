@@ -515,6 +515,71 @@ p { line-height: 1.72; }
   .hero-enter { opacity: 1; transform: none; }
 }
 
+/* Version 5.5 database health and image backup reminder */
+.backup-reminder-backdrop { position: fixed; z-index: 140; inset: 0; display: grid; place-items: center; padding: 24px; background: rgba(8,10,7,.78); backdrop-filter: blur(8px); }
+.backup-reminder { position: relative; width: min(760px, 100%); max-height: calc(100dvh - 40px); overflow-y: auto; border-radius: 16px; padding: 34px; color: var(--admin-text); background: white; box-shadow: 0 30px 100px rgba(0,0,0,.4); }
+.backup-reminder-close { position: absolute; top: 16px; right: 16px; display: grid; width: 40px; height: 40px; place-items: center; border: 1px solid #dfe3da; border-radius: 50%; background: white; }
+.backup-reminder-close svg { width: 18px; }
+.backup-reminder-icon { display: grid; width: 52px; height: 52px; margin-bottom: 18px; place-items: center; border-radius: 14px; color: #31571e; background: #eaf5e3; }
+.backup-reminder h2 { margin: 4px 0 12px; font: 600 clamp(1.7rem, 3vw, 2.45rem)/1.08 var(--sans); }
+.backup-reminder > p:not(.admin-eyebrow):not(.backup-reminder-error) { max-width: 680px; color: #555e50; font-size: .8rem; line-height: 1.65; }
+.backup-reminder-list { display: grid; gap: 10px; margin-top: 24px; }
+.backup-reminder-list article { display: grid; grid-template-columns: 62px minmax(0, 1fr) auto; gap: 13px; align-items: center; border: 1px solid #dfe3da; border-radius: 10px; padding: 10px; }
+.backup-reminder-list img { width: 62px; height: 52px; border-radius: 7px; object-fit: cover; background: #eef1eb; }
+.backup-reminder-list span { display: grid; min-width: 0; gap: 3px; }
+.backup-reminder-list strong { overflow: hidden; font-size: .75rem; text-overflow: ellipsis; white-space: nowrap; }
+.backup-reminder-list small { color: #747d6e; font-size: .64rem; }
+.backup-reminder-list button, .backup-reminder footer button { display: inline-flex; min-height: 40px; align-items: center; justify-content: center; gap: 7px; border: 0; border-radius: 8px; padding: 0 14px; color: #14200c; background: var(--luna); font-size: .68rem; font-weight: 800; }
+.backup-reminder-list button svg { width: 16px; }
+.backup-reminder-list button:disabled { opacity: .55; }
+.backup-reminder-error { margin-top: 12px; border-radius: 8px; padding: 10px 12px; color: #7b1f1f; background: #fdecec; font-size: .72rem; }
+.backup-reminder footer { display: flex; justify-content: flex-end; margin-top: 22px; }
+.backup-reminder footer button { min-width: 92px; color: white; background: #182314; }
+.health-monitor { display: grid; gap: 20px; }
+.health-loading { display: grid; min-height: 280px; place-content: center; justify-items: center; gap: 12px; padding: 30px; text-align: center; }
+.health-loading button, .health-overview button { min-height: 40px; border: 1px solid var(--admin-line); border-radius: 8px; padding: 0 14px; background: white; font-weight: 700; }
+.health-overview { display: flex; align-items: center; justify-content: space-between; gap: 30px; border-left: 5px solid #83907c; padding: 28px; }
+.health-overview.healthy { border-left-color: #58a52d; }
+.health-overview.degraded { border-left-color: #d29121; }
+.health-overview.unavailable { border-left-color: #b63434; }
+.health-overview h2 { margin: 3px 0 8px; font: 600 2.2rem/1 var(--sans); }
+.health-overview p:last-child { max-width: 650px; color: var(--admin-muted); font-size: .76rem; line-height: 1.55; }
+.health-stat-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+.health-stat-grid article { display: grid; gap: 10px; border: 1px solid var(--admin-line); border-radius: 11px; padding: 20px; background: white; }
+.health-stat-grid span { color: var(--admin-muted); font-size: .66rem; }
+.health-stat-grid strong { font-size: .84rem; }
+.health-history { overflow: hidden; }
+.health-history > header { display: flex; align-items: center; justify-content: space-between; gap: 20px; border-bottom: 1px solid var(--admin-line); padding: 22px 24px; }
+.health-history h3 { margin-top: 3px; font-size: 1.05rem; }
+.health-history > header > span { color: var(--admin-muted); font-size: .67rem; }
+.health-history > div > article { display: grid; grid-template-columns: 12px minmax(170px, 1fr) 90px 100px minmax(100px, .7fr); gap: 14px; align-items: center; border-bottom: 1px solid var(--admin-line); padding: 14px 24px; font-size: .7rem; }
+.health-history > div > article:last-child { border-bottom: 0; }
+.health-history article > div { display: grid; gap: 2px; }
+.health-history article small, .health-history article > span:not(.health-dot) { color: var(--admin-muted); }
+.health-dot { width: 9px; height: 9px; border-radius: 50%; background: #83907c; }
+.health-dot.healthy { background: #58a52d; }
+.health-dot.degraded { background: #d29121; }
+.health-dot.unavailable { background: #b63434; }
+.health-empty { padding: 34px 24px; color: var(--admin-muted); font-size: .75rem; }
+.health-note { color: var(--admin-muted); font-size: .68rem; line-height: 1.55; }
+
+@media (max-width: 800px) {
+  .health-stat-grid { grid-template-columns: 1fr 1fr; }
+  .health-history > div > article { grid-template-columns: 12px 1fr auto; }
+  .health-history article > span:nth-last-child(-n+2) { display: none; }
+}
+
+@media (max-width: 600px) {
+  .backup-reminder-backdrop { padding: 0; }
+  .backup-reminder { width: 100%; max-height: 100dvh; min-height: 100dvh; border-radius: 0; padding: 28px 18px; }
+  .backup-reminder-list article { grid-template-columns: 54px minmax(0, 1fr); }
+  .backup-reminder-list img { width: 54px; height: 48px; }
+  .backup-reminder-list button { grid-column: 1 / -1; width: 100%; }
+  .health-overview { align-items: flex-start; flex-direction: column; padding: 22px; }
+  .health-stat-grid { grid-template-columns: 1fr; }
+  .health-history > header { align-items: flex-start; flex-direction: column; }
+}
+
 .asset-meta {
   align-self: end;
   display: grid;

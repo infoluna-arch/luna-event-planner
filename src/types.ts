@@ -53,3 +53,5 @@ export type SiteContent = {
 export type ServiceSnapshot = { id: string; name: string }
 export type RequirementSnapshot = { id: string; name: string }
 export type Enquiry = { id: string; name: string; email: string; phone: string; eventType: string; eventDate: string; location: string; guests: number | null; selectedServices: ServiceSnapshot[]; eventRequirements: RequirementSnapshot[]; cateringRequirements: string[]; requirements: string; message: string; status: string; submittedAt: string; updatedAt?: string }
+export type HealthCheck = { id: string; checkedAt: string; status: 'Healthy' | 'Degraded' | 'Unavailable'; outcome: 'query_succeeded' | 'query_failed'; durationMs: number; attempts: number; errorCategory: string }
+export type HealthSummary = { status: 'Healthy' | 'Degraded' | 'Unavailable' | 'Unknown'; lastSuccessfulCheck: string; lastAttemptedCheck: string; averageDurationMs: number; consecutiveFailures: number; recentChecks: HealthCheck[]; latestErrorCategory: string }

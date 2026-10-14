@@ -26,6 +26,8 @@ const supabaseUrl = String(process.env.SUPABASE_URL || '')
 const supabaseServiceKey = String(process.env.SUPABASE_SERVICE_ROLE_KEY || '')
 const supabase = supabaseUrl && supabaseServiceKey ? createClient(supabaseUrl, supabaseServiceKey, { auth: { persistSession: false, autoRefreshToken: false } }) : null
 const storageBucket = process.env.SUPABASE_STORAGE_BUCKET || 'luna-public'
+const healthCheckSecret = String(process.env.HEALTH_CHECK_SECRET || '')
+const healthTimeoutMs = Math.min(10_000, Math.max(1_000, Number(process.env.HEALTH_CHECK_TIMEOUT_MS || 5_000)))
 
 if (!adminPassword) throw new Error('ADMIN_PASSWORD is required. Copy .env.example to .env for local development.')
 if (process.env.NODE_ENV === 'production' && !sessionSecret) throw new Error('SESSION_SECRET is required in production.')
@@ -350,6 +352,86 @@ app.all('/api/internal/blog-publish', async (req, res) => {
   res.json({ published: promoted.posts.filter((post, index) => post.status === 'published' && before[index]?.status === 'scheduled').length, checkedAt: new Date().toISOString() })
 })
 
+function secretMatches(expected, provided) {
+  const expectedBuffer = Buffer.from(String(expected || ''))
+  const providedBuffer = Buffer.from(String(provided || ''))
+  return expectedBuffer.length > 0 && expectedBuffer.length === providedBuffer.length && crypto.timingSafeEqual(expectedBuffer, providedBuffer)
+}
+
+function healthErrorCategory(error) {
+  const message = String(error?.message || error || '').toLowerCase()
+  const status = Number(error?.status || error?.statusCode || 0)
+  if (error?.name === 'AbortError' || message.includes('abort') || message.includes('timeout')) return 'timeout'
+  if (status === 401 || status === 403 || message.includes('jwt') || message.includes('permission') || message.includes('authentication')) return 'authentication'
+  if (message.includes('fetch') || message.includes('network') || message.includes('connect') || message.includes('unavailable')) return 'unavailable'
+  return 'query_failed'
+}
+
+async function runDatabaseProbe(simulation = '') {
+  const started = performance.now()
+  if (simulation === 'timeout' && process.env.NODE_ENV !== 'production') return { ok: false, durationMs: healthTimeoutMs, errorCategory: 'timeout' }
+  if (!supabase) return { ok: false, durationMs: 0, errorCategory: 'configuration' }
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), healthTimeoutMs)
+  try {
+    const { error } = await supabase.from('luna_documents').select('key', { count: 'exact', head: true }).abortSignal(controller.signal)
+    if (error) throw error
+    return { ok: true, durationMs: Math.max(0, Math.round(performance.now() - started)), errorCategory: 'none' }
+  } catch (error) {
+    return { ok: false, durationMs: Math.max(0, Math.round(performance.now() - started)), errorCategory: healthErrorCategory(error) }
+  } finally { clearTimeout(timer) }
+}
+
+async function recordHealthCheck(result) {
+  if (!supabase) return false
+  const { error } = await supabase.from('luna_health_checks').insert({ checked_at: result.checkedAt, status: result.status, outcome: result.outcome, duration_ms: result.durationMs, attempts: result.attempts, error_category: result.errorCategory })
+  if (error) return false
+  const cutoff = new Date(Date.now() - 30 * 24 * 60 * 60 * 1_000).toISOString()
+  await supabase.from('luna_health_checks').delete().lt('checked_at', cutoff)
+  return true
+}
+
+app.all('/api/internal/health-check', async (req, res) => {
+  if (!healthCheckSecret) return res.status(503).json({ error: 'Health monitoring is not configured.' })
+  const provided = String(req.get('authorization') || '').replace(/^Bearer\s+/i, '')
+  if (!secretMatches(healthCheckSecret, provided)) return res.status(401).json({ error: 'Health-check authentication failed.' })
+  const simulation = String(req.get('x-health-simulation') || '')
+  const first = await runDatabaseProbe(simulation)
+  let final = first
+  let attempts = 1
+  if (!first.ok && first.errorCategory !== 'authentication' && first.errorCategory !== 'configuration') {
+    await new Promise((resolve) => setTimeout(resolve, 750))
+    final = await runDatabaseProbe(simulation)
+    attempts = 2
+  }
+  const recovered = !first.ok && final.ok
+  const result = {
+    checkedAt: new Date().toISOString(),
+    status: final.ok ? (recovered ? 'Degraded' : 'Healthy') : 'Unavailable',
+    outcome: final.ok ? 'query_succeeded' : 'query_failed',
+    durationMs: first.durationMs + (attempts === 2 ? final.durationMs : 0),
+    attempts,
+    errorCategory: final.ok ? (recovered ? first.errorCategory : 'none') : final.errorCategory,
+  }
+  const recorded = await recordHealthCheck(result).catch(() => false)
+  const payload = { ...result, recorded }
+  res.status(final.ok ? 200 : 503).json(payload)
+})
+
+app.get('/api/admin/health', requireAdmin, async (_req, res) => {
+  if (!supabase) return res.status(503).json({ error: 'Supabase health monitoring is not configured.' })
+  const { data, error } = await supabase.from('luna_health_checks').select('id,checked_at,status,outcome,duration_ms,attempts,error_category').order('checked_at', { ascending: false }).limit(42)
+  if (error) return res.status(503).json({ error: 'Health history is currently unavailable.' })
+  const checks = (data || []).map((item) => ({ id: item.id, checkedAt: item.checked_at, status: item.status, outcome: item.outcome, durationMs: item.duration_ms, attempts: item.attempts, errorCategory: item.error_category }))
+  const lastSuccess = checks.find((item) => item.outcome === 'query_succeeded')
+  const consecutiveFailures = checks.findIndex((item) => item.outcome === 'query_succeeded')
+  const failureCount = consecutiveFailures < 0 ? checks.length : consecutiveFailures
+  const latest = checks[0]
+  const status = !latest ? 'Unknown' : latest.outcome === 'query_succeeded' ? latest.status : failureCount >= 2 ? 'Unavailable' : 'Degraded'
+  const durations = checks.slice(0, 12).map((item) => item.durationMs)
+  res.json({ status, lastSuccessfulCheck: lastSuccess?.checkedAt || '', lastAttemptedCheck: latest?.checkedAt || '', averageDurationMs: durations.length ? Math.round(durations.reduce((sum, value) => sum + value, 0) / durations.length) : 0, consecutiveFailures: failureCount, recentChecks: checks, latestErrorCategory: latest?.errorCategory || 'none' })
+})
+
 async function storeMedia(buffer, pathname, contentType, localDirectory = uploadsDir) {
   if (supabase) {
     const { error } = await supabase.storage.from(storageBucket).upload(pathname, buffer, { contentType, upsert: true, cacheControl: '31536000' })
@@ -391,6 +473,41 @@ app.post('/api/admin/blog-image', requireAdmin, validateOrigin, blogImageUpload.
     const url = await storeMedia(optimized, `blog/${filename}`, 'image/webp', blogUploadsDir)
     res.json({ url, width: info.width, height: info.height, type: 'image/webp' })
   } catch { res.status(400).json({ error: 'The uploaded file is not a valid image.' }) }
+})
+
+app.get('/api/admin/image-backup', requireAdmin, async (req, res) => {
+  const requestedUrl = String(req.query.url || '')
+  const filename = String(req.query.filename || 'luna-image-backup').replace(/[^a-zA-Z0-9._ -]/g, '_').slice(0, 180) || 'luna-image-backup'
+  try {
+    let buffer
+    let contentType = 'application/octet-stream'
+    if (requestedUrl.startsWith('/uploads/')) {
+      const localPath = path.resolve(root, 'public', requestedUrl.slice(1))
+      const allowedRoot = `${path.resolve(uploadsDir)}${path.sep}`
+      if (!localPath.startsWith(allowedRoot)) return res.status(400).json({ error: 'That image is not available for backup.' })
+      buffer = await fs.readFile(localPath)
+    } else {
+      const source = new URL(requestedUrl)
+      const allowedOrigin = supabaseUrl ? new URL(supabaseUrl).origin : ''
+      const allowedPrefix = `/storage/v1/object/public/${encodeURIComponent(storageBucket)}/`
+      if (!allowedOrigin || source.origin !== allowedOrigin || !source.pathname.startsWith(allowedPrefix)) return res.status(400).json({ error: 'That image is not available for backup.' })
+      const controller = new AbortController()
+      const timer = setTimeout(() => controller.abort(), 10_000)
+      try {
+        const response = await fetch(source, { signal: controller.signal })
+        if (!response.ok) throw new Error('Storage download failed')
+        const size = Number(response.headers.get('content-length') || 0)
+        if (size > 30 * 1024 * 1024) return res.status(413).json({ error: 'The stored image is too large to download here.' })
+        buffer = Buffer.from(await response.arrayBuffer())
+        contentType = response.headers.get('content-type') || contentType
+      } finally { clearTimeout(timer) }
+    }
+    if (buffer.length > 30 * 1024 * 1024) return res.status(413).json({ error: 'The stored image is too large to download here.' })
+    res.set('Content-Type', contentType)
+    res.set('Content-Disposition', `attachment; filename="${filename.replace(/"/g, '')}"`)
+    res.set('Cache-Control', 'private, no-store')
+    res.send(buffer)
+  } catch { res.status(502).json({ error: 'The stored image could not be downloaded. Please try again.' }) }
 })
 
 const videoUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 25 * 1024 * 1024, files: 1 } })

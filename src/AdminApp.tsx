@@ -1,21 +1,23 @@
 import { FormEvent, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  ArrowDown, ArrowLeft, ArrowRight, ArrowUp, BarChart3, BriefcaseBusiness, Check,
+  Activity, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, BarChart3, BriefcaseBusiness, Check,
   ChevronRight, Eye, EyeOff, FileImage, GalleryHorizontalEnd, Globe2, Image as ImageIcon,
   Inbox, LayoutDashboard, LoaderCircle, LogOut, Menu, MessageSquareQuote, Newspaper, Palette,
   ListChecks, PanelTop, Plus, RotateCcw, Save, Search, Settings, ShieldCheck, Sparkles, Trash2,
   Upload, UsersRound, X,
 } from 'lucide-react'
 import { api } from './api'
-import type { Enquiry, SiteContent } from './types'
+import type { Enquiry, HealthSummary, SiteContent } from './types'
 import BlogManager from './BlogManager'
+import { BackupReminderProvider, useBackupReminder } from './BackupReminder'
 
-type Screen = 'dashboard' | 'themes' | 'blogs' | 'website' | 'branding' | 'navigation' | 'hero' | 'about' | 'services' | 'requirements' | 'categories' | 'statistics' | 'gallery' | 'testimonials' | 'posters' | 'footer' | 'enquiries' | 'settings'
+type Screen = 'dashboard' | 'health' | 'themes' | 'blogs' | 'website' | 'branding' | 'navigation' | 'hero' | 'about' | 'services' | 'requirements' | 'categories' | 'statistics' | 'gallery' | 'testimonials' | 'posters' | 'footer' | 'enquiries' | 'settings'
 type Editable = Record<string, any>
 type FieldSpec = { key: string; label: string; type?: 'text' | 'textarea' | 'number' | 'checkbox' | 'select' | 'image' | 'datetime-local' | 'color'; options?: string[]; placeholder?: string }
 
 const menu: { id: Screen; label: string; icon: typeof LayoutDashboard }[] = [
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard }, { id: 'website', label: 'Website Editor', icon: Globe2 },
+  { id: 'health', label: 'Database Health', icon: Activity },
   { id: 'themes', label: 'Festival Themes', icon: Palette },
   { id: 'blogs', label: 'Blog Management', icon: Newspaper },
   { id: 'branding', label: 'Logo & Branding', icon: Palette }, { id: 'navigation', label: 'Navigation', icon: PanelTop },
@@ -28,7 +30,11 @@ const menu: { id: Screen; label: string; icon: typeof LayoutDashboard }[] = [
   { id: 'settings', label: 'Settings', icon: Settings },
 ]
 
-export default function AdminApp({ initialContent, onContentChange }: { initialContent: SiteContent | null; onContentChange: (content: SiteContent) => void }) {
+export default function AdminApp(props: { initialContent: SiteContent | null; onContentChange: (content: SiteContent) => void }) {
+  return <BackupReminderProvider><AdminExperience {...props} /></BackupReminderProvider>
+}
+
+function AdminExperience({ initialContent, onContentChange }: { initialContent: SiteContent | null; onContentChange: (content: SiteContent) => void }) {
   const [authenticated, setAuthenticated] = useState<boolean | null>(null)
   const [draft, setDraft] = useState<SiteContent | null>(initialContent)
   const [screen, setScreen] = useState<Screen>('dashboard')
@@ -64,6 +70,7 @@ export default function AdminApp({ initialContent, onContentChange }: { initialC
       {(notice || error) && <div className={`admin-toast ${error ? 'error' : ''}`} role={error ? 'alert' : 'status'}>{error || notice}</div>}
       <main className="admin-content">
         {screen === 'dashboard' && <Dashboard content={draft} enquiries={enquiries} go={chooseScreen} />}
+        {screen === 'health' && <HealthMonitor />}
         {screen === 'themes' && <ThemeManager content={draft} update={update} />}
         {screen === 'website' && <WebsiteEditor content={draft} update={update} />}
         {screen === 'blogs' && <BlogManager />}
@@ -95,6 +102,23 @@ function Login({ onSuccess }: { onSuccess: () => void }) {
 function Dashboard({ content, enquiries, go }: { content: SiteContent; enquiries: Enquiry[]; go: (screen: Screen) => void }) {
   const cards = [{ label: 'Total enquiries', value: enquiries.length, screen: 'enquiries' as Screen, icon: Inbox }, { label: 'New enquiries', value: enquiries.filter((item) => item.status === 'New').length, screen: 'enquiries' as Screen, icon: Sparkles }, { label: 'Festival themes', value: content.themes.length, screen: 'themes' as Screen, icon: Palette }, { label: 'Gallery images', value: content.gallery.length, screen: 'gallery' as Screen, icon: ImageIcon }, { label: 'Services', value: content.services.length, screen: 'services' as Screen, icon: BriefcaseBusiness }, { label: 'Testimonials', value: content.testimonials.length, screen: 'testimonials' as Screen, icon: MessageSquareQuote }]
   return <><div className="admin-welcome"><div><p className="admin-eyebrow">Overview</p><h2>Your website at a glance</h2><p>Review enquiries, keep the public site current, and publish updates from one place.</p></div><div className="publish-status"><Check />Live content updated<strong>{new Date(content.updatedAt).toLocaleString()}</strong></div></div><div className="summary-grid">{cards.map(({ label, value, screen, icon: Icon }) => <button key={label} onClick={() => go(screen)}><span><Icon /></span><strong>{value}</strong><small>{label}</small><ArrowRight /></button>)}</div><div className="dashboard-grid"><section className="admin-panel"><div className="panel-heading"><div><p className="admin-eyebrow">Recent activity</p><h3>Latest enquiries</h3></div><button onClick={() => go('enquiries')}>View all</button></div>{enquiries.slice(0, 5).length ? enquiries.slice(0, 5).map((item) => <div className="recent-row" key={item.id}><div><strong>{item.name}</strong><span>{item.eventType}</span></div><time>{new Date(item.submittedAt).toLocaleDateString()}</time><Status value={item.status} /></div>) : <Empty icon={Inbox} title="No enquiries yet" text="New website enquiries will appear here." />}</section><section className="admin-panel quick-actions"><div className="panel-heading"><div><p className="admin-eyebrow">Quick actions</p><h3>Common updates</h3></div></div>{[['Update hero', 'hero'], ['Add a service', 'services'], ['Upload gallery image', 'gallery'], ['Edit contact details', 'footer']].map(([label, target]) => <button key={label} onClick={() => go(target as Screen)}>{label}<ChevronRight /></button>)}</section></div></>
+}
+
+function HealthMonitor() {
+  const [summary, setSummary] = useState<HealthSummary | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const load = () => { setLoading(true); setError(''); api.health().then(setSummary).catch((reason) => setError(reason instanceof Error ? reason.message : 'Health history could not be loaded.')).finally(() => setLoading(false)) }
+  useEffect(load, [])
+  const format = (value: string) => value ? new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata' }).format(new Date(value)) : 'Not recorded yet'
+  if (loading) return <section className="admin-panel health-loading"><LoaderCircle className="spin" />Loading database health…</section>
+  if (error || !summary) return <section className="admin-panel health-loading"><strong>Health history unavailable</strong><p>{error}</p><button onClick={load}>Try again</button></section>
+  return <div className="health-monitor">
+    <section className={`admin-panel health-overview ${summary.status.toLowerCase()}`}><div><p className="admin-eyebrow">Supabase connectivity</p><h2>{summary.status}</h2><p>Checks run independently six times daily. One failure is treated as degraded; repeated failures indicate an unavailable service.</p></div><button onClick={load}>Refresh status</button></section>
+    <div className="health-stat-grid"><article><span>Last successful check</span><strong>{format(summary.lastSuccessfulCheck)}</strong></article><article><span>Last attempted check</span><strong>{format(summary.lastAttemptedCheck)}</strong></article><article><span>Recent average</span><strong>{summary.averageDurationMs ? `${summary.averageDurationMs} ms` : '—'}</strong></article><article><span>Consecutive failures</span><strong>{summary.consecutiveFailures}</strong></article></div>
+    <section className="admin-panel health-history"><header><div><p className="admin-eyebrow">Recent checks</p><h3>Database activity</h3></div><span>Every four hours · Asia/Kolkata</span></header>{summary.recentChecks.length ? <div>{summary.recentChecks.map((check) => <article key={check.id}><span className={`health-dot ${check.status.toLowerCase()}`} /><div><strong>{check.status}</strong><small>{format(check.checkedAt)}</small></div><span>{check.durationMs} ms</span><span>{check.attempts} attempt{check.attempts === 1 ? '' : 's'}</span><span>{check.errorCategory === 'none' ? 'No error' : check.errorCategory.replaceAll('_', ' ')}</span></article>)}</div> : <p className="health-empty">The first scheduled result will appear here after monitoring runs.</p>}</section>
+    <p className="health-note">Monitoring confirms database availability but cannot guarantee that a Supabase Free Plan project will never be paused.</p>
+  </div>
 }
 
 function SectionOrder({ content, update }: EditorProps) { const move = (index: number, direction: number) => { const sections = [...content.sections]; const target = index + direction; if (target < 0 || target >= sections.length) return; [sections[index], sections[target]] = [sections[target], sections[index]]; update({ ...content, sections }) }; return <EditorIntro title="Homepage sections" text="Show, hide and reorder the public homepage without changing its approved visual system."><div className="order-list">{content.sections.map((section, index) => <div key={section.id}><span className="drag-number">{String(index + 1).padStart(2, '0')}</span><strong>{section.label}</strong><div><Toggle checked={section.visible} onChange={(visible) => update({ ...content, sections: content.sections.map((item) => item.id === section.id ? { ...item, visible } : item) })} label={`${section.label} visibility`} /><button onClick={() => move(index, -1)} disabled={index === 0} aria-label={`Move ${section.label} up`}><ArrowUp /></button><button onClick={() => move(index, 1)} disabled={index === content.sections.length - 1} aria-label={`Move ${section.label} down`}><ArrowDown /></button></div></div>)}</div></EditorIntro> }
@@ -177,6 +201,7 @@ function ThemeManager({ content, update }: EditorProps) {
 }
 
 function GalleryManager({ content, update }: EditorProps) {
+  const { remindUploads } = useBackupReminder()
   const [categoryId, setCategoryId] = useState(content.gallery[0]?.id || '')
   const [uploading, setUploading] = useState(false)
   const [progress, setProgress] = useState('')
@@ -193,17 +218,19 @@ function GalleryManager({ content, update }: EditorProps) {
     if (accepted.length < files.length) setError(`Only ${remaining} more image${remaining === 1 ? '' : 's'} can be added to this category.`)
     setUploading(true)
     const added: SiteContent['gallery'][number]['images'] = []
+    const backups: { filename: string; url: string; file: File }[] = []
     const failures: string[] = []
     for (let index = 0; index < accepted.length; index += 1) {
       setProgress(`Uploading ${index + 1} of ${accepted.length}`)
-      try { const result = await api.upload(accepted[index]); added.push({ id: crypto.randomUUID(), url: result.url, width: result.width, height: result.height, ratio: result.ratio, orientation: result.orientation, visible: true, featured: photos.length + added.length === 0 }) } catch (reason) { failures.push(`${accepted[index].name}: ${reason instanceof Error ? reason.message : 'Upload failed.'}`) }
+      try { const result = await api.upload(accepted[index]); added.push({ id: crypto.randomUUID(), url: result.url, width: result.width, height: result.height, ratio: result.ratio, orientation: result.orientation, visible: true, featured: photos.length + added.length === 0 }); backups.push({ filename: accepted[index].name, url: result.url, file: accepted[index] }) } catch (reason) { failures.push(`${accepted[index].name}: ${reason instanceof Error ? reason.message : 'Upload failed.'}`) }
     }
     if (added.length) setPhotos([...photos, ...added])
+    if (backups.length) remindUploads(backups)
     if (failures.length) setError(failures.join(' '))
     setProgress(`${added.length} uploaded${failures.length ? `, ${failures.length} failed` : ''}`)
     setUploading(false)
   }
-  const replace = async (id: string, file?: File) => { if (!file) return; setError(''); try { const result = await api.upload(file); setPhotos(photos.map((photo) => photo.id === id ? { ...photo, url: result.url, width: result.width, height: result.height, ratio: result.ratio, orientation: result.orientation } : photo)) } catch (reason) { setError(reason instanceof Error ? reason.message : 'Replacement failed.') } }
+  const replace = async (id: string, file?: File) => { if (!file) return; setError(''); try { const result = await api.upload(file); setPhotos(photos.map((photo) => photo.id === id ? { ...photo, url: result.url, width: result.width, height: result.height, ratio: result.ratio, orientation: result.orientation } : photo)); remindUploads([{ filename: file.name, url: result.url, file }]) } catch (reason) { setError(reason instanceof Error ? reason.message : 'Replacement failed.') } }
   const move = (index: number, direction: number) => { const target = index + direction; if (target < 0 || target >= photos.length) return; const next = [...photos]; [next[index], next[target]] = [next[target], next[index]]; setPhotos(next) }
   const moveCategory = (photoId: string, targetId: string) => { if (targetId === category.id) return; const target = content.gallery.find((item) => item.id === targetId); const photo = photos.find((item) => item.id === photoId); if (!target || !photo) return; if ((target.images || []).length >= 50) { setError(`${target.title} already has 50 images.`); return } update({ ...content, gallery: content.gallery.map((item) => item.id === category.id ? { ...item, images: photos.filter((entry) => entry.id !== photoId) } : item.id === targetId ? { ...item, images: [...(item.images || []), photo] } : item) }) }
   if (!category) return <EditorIntro title="Gallery photographs"><Empty icon={ImageIcon} title="No categories yet" text="Add an event category before uploading photographs." /></EditorIntro>
@@ -230,7 +257,7 @@ function Field({ label, value, onChange, type = 'text', options, placeholder }: 
   return <label>{label}<input type={type} value={value ?? ''} placeholder={placeholder} onChange={(event) => onChange(type === 'number' ? Number(event.target.value) : event.target.value)} /></label>
 }
 function Toggle({ checked, onChange, label }: { checked: boolean; onChange: (value: boolean) => void; label: string }) { return <button className={`toggle ${checked ? 'on' : ''}`} type="button" role="switch" aria-checked={checked} aria-label={label} onClick={() => onChange(!checked)}><span /></button> }
-function UploadField({ label, value, onChange, dark = false }: { label: string; value: string; onChange: (value: string, meta?: Editable) => void; dark?: boolean }) { const [uploading, setUploading] = useState(false); const [error, setError] = useState(''); const upload = async (file?: File) => { if (!file) return; setUploading(true); setError(''); try { const result = await api.upload(file); onChange(result.url, { width: result.width, height: result.height, ratio: result.ratio, orientation: result.orientation }) } catch (reason) { setError(reason instanceof Error ? reason.message : 'Upload failed.') } finally { setUploading(false) } }; return <div className="upload-field"><span>{label}</span><div className={`upload-preview ${dark ? 'dark' : ''}`}>{value ? <img src={value} alt={`${label} preview`} /> : <ImageIcon />}</div><div className="upload-controls"><label className="upload-button"><Upload />{uploading ? 'Uploading…' : 'Upload image'}<input type="file" accept="image/png,image/jpeg,image/webp" disabled={uploading} onChange={(event) => upload(event.target.files?.[0])} /></label><input value={value || ''} onChange={(event) => onChange(event.target.value)} aria-label={`${label} path`} /></div>{error && <small className="field-error">{error}</small>}</div> }
+function UploadField({ label, value, onChange, dark = false }: { label: string; value: string; onChange: (value: string, meta?: Editable) => void; dark?: boolean }) { const { remindUploads } = useBackupReminder(); const [uploading, setUploading] = useState(false); const [error, setError] = useState(''); const upload = async (file?: File) => { if (!file) return; setUploading(true); setError(''); try { const result = await api.upload(file); onChange(result.url, { width: result.width, height: result.height, ratio: result.ratio, orientation: result.orientation }); remindUploads([{ filename: file.name, url: result.url, file }]) } catch (reason) { setError(reason instanceof Error ? reason.message : 'Upload failed.') } finally { setUploading(false) } }; return <div className="upload-field"><span>{label}</span><div className={`upload-preview ${dark ? 'dark' : ''}`}>{value ? <img src={value} alt={`${label} preview`} /> : <ImageIcon />}</div><div className="upload-controls"><label className="upload-button"><Upload />{uploading ? 'Uploading…' : 'Upload image'}<input type="file" accept="image/png,image/jpeg,image/webp" disabled={uploading} onChange={(event) => upload(event.target.files?.[0])} /></label><input value={value || ''} onChange={(event) => onChange(event.target.value)} aria-label={`${label} path`} /></div>{error && <small className="field-error">{error}</small>}</div> }
 function VideoUploadField({ value, onChange }: { value: string; onChange: (value: string) => void }) { const [uploading, setUploading] = useState(false); const [error, setError] = useState(''); const upload = async (file?: File) => { if (!file) return; setUploading(true); setError(''); try { const result = await api.uploadThemeVideo(file); onChange(result.url) } catch (reason) { setError(reason instanceof Error ? reason.message : 'Video upload failed.') } finally { setUploading(false) } }; return <div className="theme-video-field"><div><strong>Optional hero video</strong><span>MP4 or WebM, up to 25 MB. It plays silently and loops behind the hero.</span></div>{value ? <video src={value} muted playsInline controls preload="metadata" /> : <div className="theme-video-empty"><FileImage />No video selected</div>}<div className="upload-controls"><label className="upload-button"><Upload />{uploading ? 'Uploading…' : 'Upload video'}<input type="file" accept="video/mp4,video/webm" disabled={uploading} onChange={(event) => upload(event.target.files?.[0])} /></label><input value={value || ''} placeholder="/uploads/theme-video.webm" onChange={(event) => onChange(event.target.value)} aria-label="Hero video path" />{value && <button type="button" onClick={() => onChange('')}>Remove</button>}</div>{error && <small className="field-error">{error}</small>}</div> }
 
 const enquiryServiceSummary = (item: Enquiry) => (item.selectedServices || []).map((service) => service.name).join(', ') || item.eventType || 'Not provided'

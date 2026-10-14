@@ -12,6 +12,7 @@
     "test:v5.2": "node scripts/qa-v5-2.mjs",
     "test:v5.3": "node scripts/qa-v5-3.mjs",
     "test:v5.4": "node scripts/qa-v5-4.mjs",
+    "test:v5.5": "node scripts/qa-v5-5.mjs",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview"
   },
