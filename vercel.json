@@ -10,6 +10,10 @@
     }
   },
   "rewrites": [
+    { "source": "/mcp", "destination": "/api/index" },
+    { "source": "/oauth/:path*", "destination": "/api/index" },
+    { "source": "/.well-known/:path*", "destination": "/api/index" },
+    { "source": "/docs/luna-blog-mcp", "destination": "/api/index" },
     { "source": "/api/:path*", "destination": "/api/index" },
     { "source": "/blog", "destination": "/api/index" },
     { "source": "/blog/:path*", "destination": "/api/index" },

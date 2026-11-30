@@ -14,10 +14,13 @@
     "test:v5.4": "node scripts/qa-v5-4.mjs",
     "test:v5.5": "node scripts/qa-v5-5.mjs",
     "test:v5.5:production": "node scripts/qa-v5-5-production.mjs",
+    "test:mcp": "node scripts/qa-blog-mcp.mjs",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview"
   },
   "dependencies": {
+    "@modelcontextprotocol/node": "^2.1.2",
+    "@modelcontextprotocol/server": "^2.4.0",
     "@supabase/supabase-js": "^2.117.3",
     "@vitejs/plugin-react": "latest",
     "dotenv": "latest",
@@ -27,9 +30,11 @@
     "multer": "latest",
     "react": "latest",
     "react-dom": "latest",
-    "vite": "latest"
+    "vite": "latest",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@modelcontextprotocol/client": "^2.4.0",
     "@types/express": "latest",
     "@types/express-session": "latest",
     "@types/multer": "latest",

@@ -7,9 +7,12 @@ import express from 'express'
 import multer from 'multer'
 import sharp from 'sharp'
 import { createClient } from '@supabase/supabase-js'
+import { NodeStreamableHTTPServerTransport } from '@modelcontextprotocol/node'
 import { defaultThemes, defaultThemeSettings } from './themes.mjs'
 import { resolveTheme, themeRuntime, validateThemeSchedules } from './theme-scheduler.mjs'
 import { blogSlugify, cleanBlogText, escapeHtml, normalizeBlog, promoteScheduledPosts, publicBlog, renderMarkdownHtml, validateBlog, xmlEscape } from './blog-utils.mjs'
+import { createLunaBlogMcpServer } from './luna-blog-mcp.mjs'
+import { createMcpOAuthRouter, verifyMcpAccessToken } from './mcp-oauth.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const dataDir = path.join(root, 'data')
@@ -185,6 +188,72 @@ const app = express()
 app.disable('x-powered-by')
 app.use(express.json({ limit: '2mb' }))
 
+async function recordMcpAudit({ clientId, tool, action, status, targetId = '', details = {} }) {
+  if (!supabase) return false
+  const safeDetails = JSON.parse(JSON.stringify(details, (_key, value) => typeof value === 'string' ? value.slice(0, 1000) : value))
+  const { error } = await supabase.from('luna_mcp_audit').insert({ client_id: String(clientId || 'unknown').slice(0, 160), tool: String(tool || 'unknown').slice(0, 120), action, status, target_id: String(targetId || '').slice(0, 160), details: safeDetails })
+  if (error) throw error
+  return true
+}
+
+if (supabase) app.use(createMcpOAuthRouter({ supabase, adminPassword, originFor: siteOrigin, recordAudit: recordMcpAudit }))
+
+const mcpRateLimits = new Map()
+function mcpRateAllowed(key) {
+  const now = Date.now()
+  const entry = mcpRateLimits.get(key)
+  if (!entry || entry.until <= now) {
+    mcpRateLimits.set(key, { count: 1, until: now + 60_000 })
+    return true
+  }
+  entry.count += 1
+  return entry.count <= 120
+}
+
+app.options('/mcp', (_req, res) => res.status(204).set({ 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Authorization, Content-Type, MCP-Protocol-Version', 'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS' }).end())
+app.all('/mcp', async (req, res) => {
+  const origin = siteOrigin(req)
+  res.set('Access-Control-Allow-Origin', '*')
+  if (!supabase) return res.status(503).json({ error: 'MCP OAuth storage is not configured.' })
+  const auth = await verifyMcpAccessToken(supabase, req.get('authorization'))
+  if (!auth) {
+    res.set('WWW-Authenticate', `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource"`)
+    return res.status(401).json({ error: 'A valid MCP OAuth access token is required.' })
+  }
+  if (!mcpRateAllowed(`${auth.clientId}:${req.ip}`)) return res.status(429).json({ error: 'MCP request rate limit exceeded.' })
+  req.auth = auth
+  const mcp = createLunaBlogMcpServer({
+    scopes: auth.scopes,
+    clientId: auth.clientId,
+    loadPosts: () => readPromotedBlogs(),
+    savePosts: (posts) => writeJson(blogsFile, posts),
+    loadPublishRuns: async () => {
+      const { data, error } = await supabase.from('luna_blog_publish_runs').select('checked_at,status,published_count,error_category').order('checked_at', { ascending: false }).limit(20)
+      if (error) throw error
+      return data || []
+    },
+    recordAudit: recordMcpAudit,
+    siteOrigin: origin,
+  })
+  const transport = new NodeStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true })
+  res.on('close', () => transport.close().catch(() => undefined))
+  try {
+    await mcp.connect(transport)
+    await transport.handleRequest(req, res, req.body)
+  } catch (error) {
+    await recordMcpAudit({ clientId: auth.clientId, tool: 'mcp_transport', action: 'read', status: 'failed', details: { error: error.message } }).catch(() => undefined)
+    if (!res.headersSent) res.status(500).json({ error: 'MCP request failed.' })
+  }
+})
+
+app.get('/docs/luna-blog-mcp', (req, res) => res.json({
+  name: 'Luna Blog Management MCP',
+  endpoint: `${siteOrigin(req)}/mcp`,
+  authentication: 'OAuth 2.1 authorization code flow with PKCE S256',
+  scopes: ['luna.blog.read', 'luna.blog.write', 'luna.blog.publish'],
+  safety: 'Publishing, scheduling, deletion, and changes to public records require explicit approval fields.',
+}))
+
 function cookieValue(req, name) {
   const match = String(req.headers.cookie || '').split(';').map((part) => part.trim()).find((part) => part.startsWith(`${name}=`))
   return match ? decodeURIComponent(match.slice(name.length + 1)) : ''
@@ -346,10 +415,20 @@ app.all('/api/internal/blog-publish', async (req, res) => {
   const providedBuffer = Buffer.from(provided)
   const allowed = expectedBuffer.length === providedBuffer.length && crypto.timingSafeEqual(expectedBuffer, providedBuffer)
   if (!allowed) return res.status(401).json({ error: 'Scheduler authentication failed.' })
-  const before = await readJson(blogsFile, [])
-  const promoted = promoteScheduledPosts(Array.isArray(before) ? before : [])
-  if (promoted.changed) await writeJson(blogsFile, promoted.posts)
-  res.json({ published: promoted.posts.filter((post, index) => post.status === 'published' && before[index]?.status === 'scheduled').length, checkedAt: new Date().toISOString() })
+  const checkedAt = new Date().toISOString()
+  try {
+    const before = await readJson(blogsFile, [])
+    const promoted = promoteScheduledPosts(Array.isArray(before) ? before : [])
+    if (promoted.changed) await writeJson(blogsFile, promoted.posts)
+    const published = promoted.posts.filter((post, index) => post.status === 'published' && before[index]?.status === 'scheduled').length
+    if (supabase) await supabase.from('luna_blog_publish_runs').insert({ checked_at: checkedAt, status: 'success', published_count: published, error_category: 'none' })
+    res.json({ published, checkedAt })
+  } catch (error) {
+    if (supabase) {
+      try { await supabase.from('luna_blog_publish_runs').insert({ checked_at: checkedAt, status: 'failed', published_count: 0, error_category: healthErrorCategory(error) }) } catch { /* Preserve the scheduler error response. */ }
+    }
+    res.status(500).json({ error: 'Scheduled blog publication failed.', checkedAt })
+  }
 })
 
 function secretMatches(expected, provided) {
