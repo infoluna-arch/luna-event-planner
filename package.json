@@ -15,6 +15,7 @@
     "test:v5.5": "node scripts/qa-v5-5.mjs",
     "test:v5.5:production": "node scripts/qa-v5-5-production.mjs",
     "test:mcp": "node scripts/qa-blog-mcp.mjs",
+    "test:mcp:production": "node scripts/qa-blog-mcp-production.mjs",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview"
   },
