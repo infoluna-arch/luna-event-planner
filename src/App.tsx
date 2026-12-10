@@ -7,7 +7,9 @@ import GalleryPage from './GalleryPage'
 import { BlogArticlePage, BlogListingPage } from './BlogPages'
 import bundledContent from '../data/content.json'
 
-const publicFallback = bundledContent as unknown as SiteContent
+// Bundled content keeps the page stable while the live CMS request resolves,
+// but testimonials must only ever come from the verified CMS response.
+const publicFallback = { ...bundledContent, testimonials: [] } as unknown as SiteContent
 
 export default function App() {
   const [content, setContent] = useState<SiteContent | null>(() => window.location.pathname.startsWith('/admin') ? null : publicFallback)
@@ -18,7 +20,7 @@ export default function App() {
   const blogSlug = window.location.pathname.match(/^\/blog\/([^/]+)\/?$/)?.[1]
   const blogIndex = /^\/blog\/?$/.test(window.location.pathname)
 
-  useEffect(() => { api.content().then(setContent).catch((reason) => setError(reason.message)) }, [])
+  useEffect(() => { if (!isAdmin) api.content().then(setContent).catch((reason) => setError(reason.message)) }, [isAdmin])
   if (isAdmin) return <AdminApp initialContent={content} onContentChange={setContent} />
   if (error && !content) return <main className="site-state"><h1>We’ll be right back.</h1><p>{error}</p><button className="button" onClick={() => window.location.reload()}>Try again</button></main>
   if (!content) return <main className="site-state" aria-live="polite"><img src="/assets/luna-logo-dark.png" alt="Luna Event Planners" /><p>Preparing your experience…</p></main>

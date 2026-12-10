@@ -108,6 +108,9 @@ function migrateContent(source) {
   ]
   content.themeSettings = { ...structuredClone(defaultThemeSettings), ...(content.themeSettings || {}) }
   content.themeSettings.effectsVersion = 1
+  content.testimonialsSection = content.testimonialsSection || { label: 'Testimonials', heading: 'What Our Clients Say', note: '' }
+  if (content.testimonialsSection.note === 'Sample content. Replace with authorized reviews before launch.') content.testimonialsSection.note = ''
+  content.testimonials = (Array.isArray(content.testimonials) ? content.testimonials : []).filter((item) => !(item?.name === 'Sample client review' && ['testimonial-1', 'testimonial-2'].includes(item?.id)))
   // Older admin builds could leave an indefinite manual theme behind while
   // automatic scheduling was enabled. Clear that contradictory stale state.
   if (content.themeSettings.automaticEnabled && content.themeSettings.manualThemeId && !content.themeSettings.manualOverrideUntil) {
@@ -296,6 +299,25 @@ function safeText(value, max = 2000) {
   return String(value ?? '').replace(/[<>]/g, '').trim().slice(0, max)
 }
 
+function validateTestimonials(content) {
+  if (!Array.isArray(content.testimonials)) return 'Testimonials must be a valid list.'
+  if (content.testimonials.length > 100) return 'Testimonials cannot exceed 100 records.'
+  const ids = new Set()
+  for (const testimonial of content.testimonials) {
+    const id = String(testimonial?.id || '').trim()
+    if (!id) return 'Every testimonial must have an ID.'
+    if (ids.has(id)) return `Duplicate testimonial ID: ${id}`
+    ids.add(id)
+    if (testimonial.visible && (!String(testimonial.name || '').trim() || !String(testimonial.text || '').trim())) return `Visible testimonial ${id} requires a client name and testimonial text.`
+  }
+  return ''
+}
+
+function contentForViewer(content, req) {
+  if (isAdminRequest(req)) return content
+  return { ...content, testimonials: (content.testimonials || []).filter((item) => item.visible) }
+}
+
 const attempts = new Map()
 app.post('/api/admin/login', validateOrigin, (req, res) => {
   const key = req.ip
@@ -318,15 +340,24 @@ app.get('/api/content', async (req, res) => {
   const queryStarted = performance.now()
   const content = migrateContent(await readJson(contentFile, defaults))
   res.set('Server-Timing', `supabase;dur=${(performance.now() - queryStarted).toFixed(1)}`)
-  res.set('Cache-Control', req.query.themePreview ? 'private, no-store' : 'public, max-age=30, s-maxage=60, stale-while-revalidate=300')
-  const decorated = decorateContent(content, req)
+  // This small CMS document changes independently of deployments. Revalidate it
+  // on every navigation so Vercel never serves pre-publication testimonials.
+  res.set('Cache-Control', req.query.themePreview ? 'private, no-store' : 'public, max-age=0, must-revalidate')
+  res.set('CDN-Cache-Control', 'no-store')
+  res.set('Vercel-CDN-Cache-Control', 'no-store')
+  const decorated = decorateContent(contentForViewer(content, req), req)
   if (!decorated.themeRuntime.preview && content.themeSettings.lastResolvedThemeId !== decorated.activeTheme.id) {
     content.themeSettings.lastResolvedThemeId = decorated.activeTheme.id
     content.themeSettings.recentActivations = [{ id: crypto.randomUUID(), themeId: decorated.activeTheme.id, themeName: decorated.activeTheme.name, mode: decorated.themeRuntime.mode, at: decorated.themeRuntime.serverNow }, ...(content.themeSettings.recentActivations || [])].slice(0, 20)
     await writeJson(contentFile, content)
-    return res.json(decorateContent(content, req))
+    return res.json(decorateContent(contentForViewer(content, req), req))
   }
   res.json(decorated)
+})
+app.get('/api/admin/content', requireAdmin, async (req, res) => {
+  const content = migrateContent(await readJson(contentFile, defaults))
+  res.set('Cache-Control', 'private, no-store')
+  res.json(decorateContent(content, req))
 })
 app.put('/api/admin/content', requireAdmin, validateOrigin, async (req, res) => {
   if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) return res.status(400).json({ error: 'Invalid content payload.' })
@@ -335,9 +366,15 @@ app.put('/api/admin/content', requireAdmin, validateOrigin, async (req, res) => 
   if (overCapacity) return res.status(400).json({ error: `${overCapacity.title || 'A gallery'} exceeds the 50-image limit.` })
   const scheduleError = validateThemeSchedules(content)
   if (scheduleError) return res.status(400).json({ error: scheduleError })
+  const testimonialError = validateTestimonials(content)
+  if (testimonialError) return res.status(400).json({ error: testimonialError })
   content.updatedAt = new Date().toISOString()
   await writeJson(contentFile, content)
-  res.json({ content: decorateContent(content, req), message: 'Changes published.' })
+  const stored = migrateContent(await readJson(contentFile, defaults))
+  const testimonialsVerified = stored.updatedAt === content.updatedAt && JSON.stringify(stored.testimonials) === JSON.stringify(content.testimonials)
+  if (!testimonialsVerified) return res.status(500).json({ error: 'The testimonial update could not be verified in the CMS database. Nothing has been reported as published.' })
+  res.set('Cache-Control', 'private, no-store')
+  res.json({ content: decorateContent(stored, req), message: 'Changes published and verified.' })
 })
 app.post('/api/admin/content/reset', requireAdmin, validateOrigin, async (req, res) => {
   const next = migrateContent(defaults)

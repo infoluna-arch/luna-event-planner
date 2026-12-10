@@ -9,6 +9,7 @@ async function request<T>(url: string, options?: RequestInit): Promise<T> {
 
 export const api = {
   content: () => { const preview = new URLSearchParams(window.location.search).get('themePreview'); return request<SiteContent>(preview ? `/api/content?themePreview=${encodeURIComponent(preview)}` : '/api/content') },
+  adminContent: () => request<SiteContent>('/api/admin/content'),
   session: () => request<{ authenticated: boolean }>('/api/admin/session'),
   login: (password: string) => request<{ authenticated: boolean }>('/api/admin/login', { method: 'POST', body: JSON.stringify({ password }) }),
   logout: () => request<{ authenticated: boolean }>('/api/admin/logout', { method: 'POST' }),

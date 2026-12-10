@@ -318,32 +318,9 @@
   "testimonialsSection": {
     "label": "Testimonials",
     "heading": "What Our Clients Say",
-    "note": "Sample content. Replace with authorized reviews before launch."
+    "note": ""
   },
-  "testimonials": [
-    {
-      "id": "testimonial-1",
-      "name": "Sample client review",
-      "eventType": "Wedding planning",
-      "text": "Our celebration felt effortless from the first conversation to the final candle. Every detail was considered, calm and beautifully executed.",
-      "image": "",
-      "eventDate": "",
-      "location": "",
-      "featured": true,
-      "visible": true
-    },
-    {
-      "id": "testimonial-2",
-      "name": "Sample client review",
-      "eventType": "Corporate event",
-      "text": "Luna gave our corporate evening a clear creative direction and handled the moving parts with confidence. The room felt completely transformed.",
-      "image": "",
-      "eventDate": "",
-      "location": "",
-      "featured": false,
-      "visible": true
-    }
-  ],
+  "testimonials": [],
   "consultation": {
     "label": "Let’s plan together",
     "heading": "Your Next Event Starts Here",

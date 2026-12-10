@@ -47,6 +47,7 @@ function AdminExperience({ initialContent, onContentChange }: { initialContent: 
 
   useEffect(() => { api.session().then((result) => setAuthenticated(result.authenticated)).catch(() => setAuthenticated(false)) }, [])
   useEffect(() => { if (initialContent && !draft) setDraft(initialContent) }, [initialContent, draft])
+  useEffect(() => { if (authenticated && !draft) api.adminContent().then(setDraft).catch((reason) => setError(reason instanceof Error ? reason.message : 'Content could not be loaded.')) }, [authenticated, draft])
   useEffect(() => { if (authenticated) api.enquiries().then(setEnquiries).catch(() => setEnquiries([])) }, [authenticated])
 
   const update = (next: SiteContent) => { setDraft(next); setDirty(true); setNotice('') }
